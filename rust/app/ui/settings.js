@@ -97,8 +97,10 @@
       sw("grace.unload_after_enhance", "Unload the model after Enhance search", "Frees its memory as soon as the search is fixed"),
       text("grace.command", "CherryCola command", "Leave as cherrycola unless it's installed somewhere else", "cherrycola"),
     ]) + `<h3>Model</h3>` + graceModels() },
-    { id: "performance", icon: "bolt", title: "Performance", lead: "Memory and graphics. Changes to graphics take effect after a restart.", body: () => card([
+    { id: "performance", icon: "bolt", title: "Performance", lead: "Memory and graphics. Changes to graphics and process sharing take effect after a restart.", body: () => card([
       row(`${lbl("Free up memory", "Tabs you aren't looking at go to sleep and every page drops its caches. No tab closes: a sleeping tab loads again when you open it. Pages with unsaved work stay awake.")}<button class="btn" id="freeMem">Free up memory</button>`),
+      sw("performance.share_site_processes", "Tabs of the same site share a process", "Uses much less memory with many tabs of one site. Sites stay walled off from each other; if one tab of a site crashes, its other tabs reload too. After a restart."),
+      sw("performance.trim_code_memory", "Give back unused program memory", "Each part of the browser lets go of Chromium code it ran once (like at startup) and no longer needs. Linux only."),
       sw("performance.hardware_acceleration", "Use the graphics card", "Draws pages, video and WebGL on the GPU. Only turn off if pages flicker or show garbage."),
       sw("performance.ignore_gpu_blocklist", "Use the graphics card even on drivers Chromium distrusts", "Chromium draws with the processor on drivers it has had trouble with, which makes WebGL, video and scrolling slow. Try this if the graphics report says hardware acceleration is off."),
       sw("performance.smooth_scrolling", "Smooth scrolling", "The wheel and arrow keys glide instead of jumping"),

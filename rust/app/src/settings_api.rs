@@ -354,11 +354,21 @@ fn apply(ui: &mut Ui, old: &Settings, new: &Settings) {
     if old.appearance.dark_web_pages != new.appearance.dark_web_pages
         || old.extensions != new.extensions
         || old.privacy.webrtc_ip_policy != new.privacy.webrtc_ip_policy
-        || old.performance != new.performance
+        || needs_restart(&old.performance) != needs_restart(&new.performance)
     {
         RESTART_NEEDED.store(true, Ordering::Relaxed);
     }
     ui.mark_all();
+}
+
+/// The performance settings that only take effect at startup (trimming code memory works right away).
+fn needs_restart(
+    p: &cottoncandy_core::settings::Performance,
+) -> cottoncandy_core::settings::Performance {
+    cottoncandy_core::settings::Performance {
+        trim_code_memory: true,
+        ..p.clone()
+    }
 }
 
 /// Makes every CottonCandy page pick up the new colors and sizes without reloading.

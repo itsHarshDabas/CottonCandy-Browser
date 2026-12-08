@@ -460,6 +460,9 @@ wrap_load_handler! {
 
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, http_status_code: ::std::os::raw::c_int) {
             let Some(frame) = frame.filter(|f| f.is_main() != 0) else { return };
+            if self.ctx.tab_id().is_some() {
+                crate::trim::soon();
+            }
             if self.ctx.tab_id().is_none() || self.ctx.private() || !(200..400).contains(&http_status_code) {
                 return;
             }

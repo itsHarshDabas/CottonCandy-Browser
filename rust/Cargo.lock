@@ -546,6 +546,7 @@ dependencies = [
  "cef",
  "cef-dll-sys",
  "cottoncandy-core",
+ "libc",
  "percent-encoding",
  "ring",
  "serde",
