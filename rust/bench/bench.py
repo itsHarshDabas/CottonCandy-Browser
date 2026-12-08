@@ -8,13 +8,15 @@ this script's web server when it has loaded. We record:
 - all pages: seconds from launch until every tab has loaded;
 - memory: the proportional set size (PSS) of every process the browser started, five seconds after the last
   page loaded. PSS counts shared memory once across processes, so the sum is what the browser really uses.
+  On Windows (with psutil installed) it is the private working set of every process instead: what Task
+  Manager's Memory column shows.
 
 Example:
     bench.py --name CottonCandy --tabs 5 -- ./cottoncandy {urls}
     bench.py --name Chrome --tabs 5 -- google-chrome --user-data-dir={profile} --no-first-run {urls}
 
 {urls} becomes the page addresses and {profile} a fresh empty folder. HOME is also set to a fresh folder.
-Only standard-library Python; Linux only (it reads /proc).
+Only standard-library Python on Linux (it reads /proc); psutil on Windows.
 """
 
 import argparse
@@ -106,6 +108,32 @@ def pss_kb(pid):
     return 0
 
 
+WINDOWS = sys.platform == "win32"
+
+
+def windows_tree(pid):
+    """The browser's process and every process under it."""
+    import psutil
+
+    try:
+        root = psutil.Process(pid)
+        return [root] + root.children(recursive=True)
+    except psutil.NoSuchProcess:
+        return []
+
+
+def windows_private_mb(processes):
+    import psutil
+
+    total = 0
+    for p in processes:
+        try:
+            total += p.memory_full_info().uss  # the private working set on Windows
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    return total / 1024 / 1024
+
+
 def one_run(command, tabs, server, timeout, settle):
     base = f"http://127.0.0.1:{server.server_address[1]}/page/"
     urls = [f"{base}{i}" for i in range(tabs)]
@@ -125,7 +153,13 @@ def one_run(command, tabs, server, timeout, settle):
     with server.lock:
         server.loaded.clear()
     start = time.monotonic()
-    proc = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if WINDOWS:
+        env.update(USERPROFILE=home, LOCALAPPDATA=os.path.join(home, "AppData", "Local"),
+                   APPDATA=os.path.join(home, "AppData", "Roaming"))
+        proc = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        proc = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
     try:
         while time.monotonic() - start < timeout:
             with server.lock:
@@ -139,18 +173,34 @@ def one_run(command, tabs, server, timeout, settle):
             raise RuntimeError(f"only {len(times)} of {tabs} pages loaded")
         first, last = times[0] - start, times[-1] - start
         time.sleep(settle)
-        pids = session_pids(proc.pid)
-        memory = sum(pss_kb(p) for p in pids) / 1024
-        return {"first_page_s": round(first, 3), "all_pages_s": round(last, 3), "memory_mb": round(memory, 1), "processes": len(pids)}
+        if WINDOWS:
+            processes = windows_tree(proc.pid)
+            memory, count = windows_private_mb(processes), len(processes)
+        else:
+            pids = session_pids(proc.pid)
+            memory, count = sum(pss_kb(p) for p in pids) / 1024, len(pids)
+        return {"first_page_s": round(first, 3), "all_pages_s": round(last, 3), "memory_mb": round(memory, 1), "processes": count}
     finally:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-            proc.wait(timeout=10)
-        except (ProcessLookupError, subprocess.TimeoutExpired):
+        if WINDOWS:
+            for p in reversed(windows_tree(proc.pid)):
+                try:
+                    p.kill()
+                except Exception:
+                    pass
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
                 pass
+            time.sleep(1)  # let the profile's files close before the folder is deleted
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=10)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
         shutil.rmtree(work, ignore_errors=True)
 
 
