@@ -124,6 +124,11 @@ cottoncandy --set-default    # optional
 
 **Free up memory** (main menu, or Settings → Performance) puts every tab you aren't looking at to sleep and tells every page to drop its caches. No tab closes: a sleeping tab keeps its name, icon and address, shows a dimmed icon, and loads again when you open it (its back and forward history starts over). Tabs playing sound, in full screen, or asking before you leave (unsaved work) stay awake. A single tab can sleep from its right-click menu.
 
+**Lean memory** (Settings → Performance), with the sandbox and site isolation exactly as in Chrome:
+- *Give back unused program memory* (Linux): most of a Chromium process's memory is its copy of Chromium's own program code, much of it run once at startup or while a page loads. Two seconds after pages finish loading, and every 30 seconds, every CottonCandy process lets go of the code pages it holds but doesn't change (`madvise(MADV_DONTNEED)`, see `rust/app/src/trim.rs`). The code stays on disk and in the page cache; code that runs again comes back in about a microsecond.
+- *Tabs of the same site share a process*: one renderer per site instead of one per tab. Different sites never share. Chrome itself puts up to two tabs of a site in one process; CEF can only share all of them. If one tab of a site crashes, the site's other tabs reload too. Needs a restart.
+- Always on: on Linux the network service runs inside the browser process (Chromium leaves it unsandboxed on Linux either way; on Windows it keeps its own sandboxed process), and the memory allocator keeps its free lists sorted so freed memory goes back to the system sooner.
+
 **Graphics** (Settings → Performance, after a restart): the graphics card is used by default; you can turn it off for a driver that draws garbage, or use it even on a driver Chromium distrusts (Chromium otherwise draws with the processor there, which makes WebGL, video and scrolling slow). "Graphics report" opens `chrome://gpu`, which says what is drawn on the GPU. Smooth scrolling is on by default on Windows and Linux. The browser's own panels slide and fade (side tabs, Grace, menus, pages); Settings → Appearance → Animations, or the system's reduce-motion setting, turns that off.
 
 **Grace models** (Settings → Grace → Model): pick the model Grace uses from the ones CherryColaLLM has, download one of the models that suit this computer (or any Ollama name, Hugging Face GGUF or .gguf link) with progress, and see whether the model engine is running. Without CherryColaLLM, the Grace panel offers to download it: it gets the newest release from GitHub, checks it against the release's `SHA256SUMS`, and installs it for you alone (no administrator): on Windows the installer runs quietly into `%LOCALAPPDATA%\Programs\CherryColaLLM`, on Linux the files go into CottonCandy's data folder (it needs Python 3).
@@ -139,20 +144,23 @@ cd rust && cargo build --release
 cp -r ~/cef/. target/release/ && target/release/cottoncandy
 ```
 
-**Startup and memory**, measured with `rust/bench/bench.py` on 2026-11-25. On average over the three rows CottonCandy uses 19% less memory than Chrome, shows the first page 18% sooner and finishes loading every tab 17% sooner. Each tab loads a local test page with 120 styled cards, a 200-row table and a little script.
+**Startup and memory**, measured with `rust/bench/bench.py` on 2026-12-08. On average over the three rows CottonCandy uses 49% less memory than Chrome (47%, 48% and 51% at 1, 5 and 15 tabs) and 39% less than CottonCandy 1.2.3. Each tab loads a local test page with 120 styled cards, a 200-row table and a little script.
 
 | Browser | Tabs | First page | All pages | Memory (PSS) |
 |---|---:|---:|---:|---:|
-| CottonCandy | 1 | 0.30 s | 0.30 s | 390 MB |
-| Google Chrome 158 | 1 | 0.36 s | 0.36 s | 484 MB |
-| CottonCandy | 5 | 0.29 s | 0.38 s | 467 MB |
-| Google Chrome 158 | 5 | 0.41 s | 0.53 s | 578 MB |
-| CottonCandy | 15 | 0.50 s | 0.80 s | 662 MB |
-| Google Chrome 158 | 15 | 0.54 s | 0.84 s | 809 MB |
+| CottonCandy | 1 | 0.20 s | 0.20 s | 265 MB |
+| CottonCandy 1.2.3 | 1 | 0.23 s | 0.23 s | 418 MB |
+| Google Chrome 158 | 1 | 0.28 s | 0.28 s | 495 MB |
+| CottonCandy | 5 | 0.34 s | 0.39 s | 306 MB |
+| CottonCandy 1.2.3 | 5 | 0.25 s | 0.30 s | 496 MB |
+| Google Chrome 158 | 5 | 0.32 s | 0.39 s | 590 MB |
+| CottonCandy | 15 | 0.52 s | 0.94 s | 402 MB |
+| CottonCandy 1.2.3 | 15 | 0.39 s | 0.59 s | 692 MB |
+| Google Chrome 158 | 15 | 0.43 s | 0.69 s | 820 MB |
 
-Medians of 7 runs each, after one warm-up run. Each run starts the browser with a fresh profile and opens every tab from the command line; memory is measured five seconds after the last page loaded.
+Medians of 5 runs each, after one warm-up run. Each run starts the browser with a fresh profile and opens every tab from the command line; memory is measured five seconds after the last page loaded.
 
-The test machine had 4 CPUs (Xeon, 2.1 GHz) and 15 GB, ran Linux under Xvfb with software rendering, and ran both browsers without Chromium's sandbox. Memory is the proportional set size of every process the browser started, so shared memory is counted once. CottonCandy's own pages (the toolbar and tab strip) are included in its number. CottonCandy uses Chromium 156 through CEF; Chrome was 158. Each release measures it again on GitHub's runner and puts the numbers in the release notes.
+The test machine had 4 CPUs (Xeon, 2.1 GHz) and 15 GB, ran Linux under Xvfb with software rendering, and ran both browsers without Chromium's sandbox. Memory is the proportional set size of every process the browser started, so shared memory is counted once. CottonCandy's own pages (the toolbar and tab strip) are included in its number. CottonCandy uses Chromium 156 through CEF; Chrome was 158. All the test pages are one site, so CottonCandy loads them in one renderer, which is why 15 tabs take longer to finish loading than in 1.2.3; Chrome shares only real sites, not 127.0.0.1, and at most two tabs a process. After a minute of scrolling and navigating in all 5 tabs, CottonCandy used 375 to 474 MB against Chrome's 653 to 656 MB: the code it uses keeps coming back, and the 30-second trim takes it away again. Each release measures it again on GitHub's runner and puts the numbers in the release notes.
 
 ## Test
 ```sh

@@ -16,6 +16,7 @@ mod scheme;
 mod settings_api;
 mod shared;
 mod shields;
+mod trim;
 
 use cef::*;
 
@@ -23,6 +24,8 @@ fn main() {
     let _ = api_hash(cef_dll_sys::CEF_API_VERSION_LAST, 0);
     let args = args::Args::new();
     let mut app = app::CcApp::new();
+    // Before anything else runs, so only the program's own libraries are mapped (see trim.rs).
+    trim::init(!std::env::args().any(|a| a.starts_with("--type=")));
 
     // Helper processes return here with their exit code; the browser process gets -1 and carries on.
     let code = execute_process(

@@ -15,6 +15,20 @@ AutofillServerCommunication,CertificateTransparencyComponentUpdater,UseChromeOSD
 HeavyAdPrivacyMitigations,SubresourceFilter,NetworkTimeServiceQuerying,TabHoverCardImages,\
 SpareRendererForSitePerProcess";
 
+/// Chromium features that make it use less memory, with no visible change:
+/// - the allocator hands freed memory back to the system regularly, and keeps its free lists sorted so
+///   memory is reused from fewer pages (the last three are on in newer Chrome);
+/// - on Linux the network service runs inside the browser process instead of in its own. Chromium runs it
+///   unsandboxed on Linux either way (its sandbox is only on for Windows), so nothing is less protected; it
+///   saves a whole process. On Windows it stays in its own sandboxed process.
+#[cfg(target_os = "linux")]
+const MEMORY_FEATURES: &str = "PartitionAllocMemoryReclaimer,PartitionAllocSortActiveSlotSpans,\
+PartitionAllocStraightenLargerSlotSpanFreeLists,PartitionAllocSortSmallerSlotSpanFreeLists,HighEfficiencyModeAvailable,\
+NetworkServiceInProcess2";
+#[cfg(not(target_os = "linux"))]
+const MEMORY_FEATURES: &str = "PartitionAllocMemoryReclaimer,PartitionAllocSortActiveSlotSpans,\
+PartitionAllocStraightenLargerSlotSpanFreeLists,PartitionAllocSortSmallerSlotSpanFreeLists,HighEfficiencyModeAvailable";
+
 wrap_app! {
     pub struct CcApp {}
 
@@ -27,6 +41,12 @@ wrap_app! {
             let (Some(cmd), true) = (command_line, os(process_type).is_empty()) else {
                 return;
             };
+            // Features given on the command line are kept, after ours (the last mention of a feature wins).
+            let merged = |name: &str, ours: &str| {
+                let given = us(&cmd.switch_value(Some(&cs(name))));
+                if given.is_empty() { ours.to_string() } else { format!("{ours},{given}") }
+            };
+            let disabled = merged("disable-features", DISABLED_FEATURES);
             let switch = |name: &str| cmd.append_switch(Some(&cs(name)));
             let value = |name: &str, v: &str| cmd.append_switch_with_value(Some(&cs(name)), Some(&cs(v)));
             switch("no-first-run");
@@ -37,14 +57,15 @@ wrap_app! {
             switch("disable-client-side-phishing-detection");
             switch("disable-search-engine-choice-screen");
             switch("disable-features-chrome-labs");
-            value("disable-features", DISABLED_FEATURES);
+            value("disable-features", &disabled);
             // Keeps memory down when many tabs are open, without giving up site isolation.
             let settings = shared::settings();
-            let mut features = String::from("PartitionAllocMemoryReclaimer,HighEfficiencyModeAvailable");
+            let mut features = String::from(MEMORY_FEATURES);
             if settings.appearance.dark_web_pages {
                 // Chromium's auto dark mode for sites without a dark theme of their own.
                 features += ",WebContentsForceDark";
             }
+            let features = merged("enable-features", &features);
             value("enable-features", &features);
             let perf = &settings.performance;
             if !perf.hardware_acceleration {
@@ -56,6 +77,11 @@ wrap_app! {
                 // makes WebGL, video and scrolling slow. This uses the graphics card anyway.
                 switch("ignore-gpu-blocklist");
                 switch("enable-gpu-rasterization");
+            }
+            if perf.share_site_processes {
+                // Tabs of one site share a renderer. Chrome does this for up to two tabs a process; CEF can't
+                // set that limit, only this. Site isolation is unchanged: a process still never holds two sites.
+                switch("process-per-site");
             }
             // Chromium glides on Windows but jumps on Linux unless asked; this makes both follow the setting.
             switch(if perf.smooth_scrolling { "enable-smooth-scrolling" } else { "disable-smooth-scrolling" });
@@ -99,6 +125,7 @@ wrap_browser_process_handler! {
                 crate::shields::apply_scripts(&global, &crate::shared::settings());
             }
             crate::shields::start();
+            crate::trim::start();
             crate::grace::warm_up();
             let urls = browser::startup_urls(&std::env::args().skip(1).collect::<Vec<_>>());
             browser::open_window(false, urls);

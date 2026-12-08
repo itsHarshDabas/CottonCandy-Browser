@@ -1038,6 +1038,7 @@ impl Ui {
         for id in ids {
             self.mark(id);
         }
+        crate::trim::soon();
         count
     }
 
@@ -1075,6 +1076,7 @@ impl Ui {
         }
         t.browser = None;
         t.asleep = true;
+        crate::trim::soon();
         t.loading = false;
         t.audible = false;
         self.mark(win);
@@ -1110,6 +1112,7 @@ impl Ui {
         if let Some(v) = &t.view {
             w.tabs_host.remove_child_view(Some(&mut View::from(v)));
         }
+        crate::trim::soon();
         if w.tabs.is_empty() {
             if !w.closing {
                 close_window(&w.window);

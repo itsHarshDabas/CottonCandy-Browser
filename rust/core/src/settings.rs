@@ -531,6 +531,11 @@ pub struct Performance {
     pub ignore_gpu_blocklist: bool,
     /// Scrolling with the wheel or keys glides instead of jumping (needs a restart).
     pub smooth_scrolling: bool,
+    /// Tabs of the same site share one renderer process instead of one each (needs a restart). Sites stay
+    /// isolated from each other; tabs of one site can slow or crash together.
+    pub share_site_processes: bool,
+    /// Every process gives back the copy of Chromium's program code it ran once and no longer uses (Linux).
+    pub trim_code_memory: bool,
 }
 
 impl Default for Performance {
@@ -539,6 +544,8 @@ impl Default for Performance {
             hardware_acceleration: true,
             ignore_gpu_blocklist: false,
             smooth_scrolling: true,
+            share_site_processes: true,
+            trim_code_memory: true,
         }
     }
 }
