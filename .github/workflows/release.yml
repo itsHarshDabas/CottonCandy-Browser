@@ -270,8 +270,53 @@ jobs:
             bench.md
             bench.jsonl
 
+  # The same on Windows, with the sandbox on, against the runner's Chrome and the last CottonCandy release:
+  # memory there is the private working set (Task Manager's Memory column).
+  bench-windows:
+    needs: build
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows-x86_64, path: dist }
+      - name: Run the benchmark
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install --quiet psutil
+          7z x -y -occ dist/*.zip > /dev/null
+          new=$(ls -d "$PWD"/cc/cottoncandy-*/ | head -1)cottoncandy.exe
+          last=$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name)
+          gh release download "$last" -R "${{ github.repository }}" -p '*windows-x86_64.zip' -D old
+          7z x -y -oold old/*.zip > /dev/null
+          old=$(ls -d "$PWD"/old/cottoncandy-*/ | head -1)cottoncandy.exe
+          chrome="C:/Program Files/Google/Chrome/Application/chrome.exe"
+          version=$(powershell -NoProfile -Command "(Get-Item '$chrome').VersionInfo.ProductVersion" | cut -d. -f1)
+          for tabs in 1 5 15; do
+            python rust/bench/bench.py --name CottonCandy --tabs $tabs --runs 5 --json bench.jsonl -- "$new" {urls}
+            # The last release and Chrome are only there to compare with: a run of theirs that fails (1.2.3 sometimes
+            # leaves a few of 15 tabs unloaded on this runner) is noted and skipped, and doesn't fail the release.
+            python rust/bench/bench.py --name "CottonCandy ${last#v}" --tabs $tabs --runs 5 --json bench.jsonl -- "$old" {urls} \
+              || echo "::warning::CottonCandy ${last#v} didn't finish the $tabs-tab run"
+            python rust/bench/bench.py --name "Google Chrome $version" --tabs $tabs --runs 5 --json bench.jsonl -- "$chrome" --user-data-dir={profile} --no-first-run --no-default-browser-check --disable-sync {urls} \
+              || echo "::warning::Chrome didn't finish the $tabs-tab run"
+          done
+          {
+            python rust/bench/report.py bench.jsonl | sed 's/Memory (PSS)/Memory (private working set)/'
+            echo
+            echo "Measured on a GitHub Actions windows-2025 runner ($NUMBER_OF_PROCESSORS CPUs), with Chromium's sandbox on."
+          } > bench-windows.md
+          cat bench-windows.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-windows
+          path: |
+            bench-windows.md
+            bench.jsonl
+
   release:
-    needs: [build, bench]
+    needs: [build, bench, bench-windows]
     if: github.ref_type == 'tag' || inputs.tag != ''
     runs-on: ubuntu-24.04
     steps:
@@ -318,7 +363,13 @@ jobs:
           Check a download against \`SHA256SUMS\`: \`sha256sum -c SHA256SUMS --ignore-missing\`.
 
           ## Startup and memory
+          Linux:
+
           $(cat artifacts/bench/bench.md)
+
+          Windows:
+
+          $(cat artifacts/bench-windows/bench-windows.md)
 
           See \`rust/bench/bench.py\` to measure it yourself.
           EOF
