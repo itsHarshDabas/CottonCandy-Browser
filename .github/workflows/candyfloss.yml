@@ -27,8 +27,8 @@ jobs:
       - name: Smoke test
         shell: bash
         run: |
-          out=$(./target/release/candyfloss --dump --cols 100 --rows 30 about:home)
-          echo "$out" | sed 's/\x1b\[[0-9;]*m//g'
+          out=$(./target/release/candyfloss --dump --cols 100 --rows 30 about:home | sed 's/\x1b\[[0-9;]*m//g')
+          echo "$out"
           echo "$out" | grep -q "memory-light web browser"
       - name: Smoke test a real page
         shell: bash
