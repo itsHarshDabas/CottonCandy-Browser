@@ -284,8 +284,10 @@ pub fn percent(line: &str) -> Option<f64> {
 }
 
 /// From a release's SHA256SUMS: the file to install on this system and its SHA-256 (lowercase hex).
-/// Windows takes the `-windows-x64-setup.exe`, Linux the `-linux.tar.gz`.
-pub fn pick_asset(sums: &str, windows: bool) -> Option<(String, String)> {
+/// Windows takes the `-windows-x64-setup.exe`, Linux the `-linux-x86_64.tar.gz` (`arch` as in
+/// `std::env::consts::ARCH`) or, as in CherryColaLLM 1.0, a `-linux.tar.gz` for every processor.
+pub fn pick_asset(sums: &str, windows: bool, arch: &str) -> Option<(String, String)> {
+    let linux = format!("-linux-{arch}.tar.gz");
     sums.lines().find_map(|l| {
         let (hash, file) = l.split_once(char::is_whitespace)?;
         let file = file.trim().trim_start_matches('*');
@@ -293,7 +295,7 @@ pub fn pick_asset(sums: &str, windows: bool) -> Option<(String, String)> {
             && if windows {
                 file.ends_with("-windows-x64-setup.exe")
             } else {
-                file.ends_with("-linux.tar.gz")
+                file.ends_with(&linux) || file.ends_with("-linux.tar.gz")
             }
             && file
                 .chars()
@@ -304,17 +306,24 @@ pub fn pick_asset(sums: &str, windows: bool) -> Option<(String, String)> {
 }
 
 /// None if every model server CherryCola uses is on this computer, else the first that isn't.
-/// Reads ollama_url, lmstudio_url and llamacpp_url from cherrycola.conf.
+/// Reads ollama_url, lmstudio_url, llamacpp_url and airllm_url from cherrycola.conf; like CherryCola, it
+/// takes values with or without quotes and skips empty ones.
 pub fn remote_model_server(conf: &str) -> Option<String> {
     for line in conf.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        if !matches!(key.trim(), "ollama_url" | "lmstudio_url" | "llamacpp_url") {
+        if !matches!(
+            key.trim(),
+            "ollama_url" | "lmstudio_url" | "llamacpp_url" | "airllm_url"
+        ) {
             continue;
         }
-        let value = value.trim();
+        let value = value.trim().trim_matches(['"', '\'']);
+        if value.is_empty() {
+            continue;
+        }
         let host = url::Url::parse(value)
             .ok()
             .and_then(|u| u.host_str().map(str::to_string))
@@ -408,23 +417,42 @@ mod tests {
         assert_eq!(percent("pulling 3f2a  42.5%"), Some(42.5));
         assert_eq!(percent("verifying sha256 digest"), None);
         let h = "a".repeat(64);
-        let sums = format!("{h}  cherrycolallm-1.0-linux.tar.gz\n{h}  cherrycolallm-1.0-windows-x64-setup.exe\n{h}  cherrycolallm-1.0-windows-x64.zip\n");
+        // The file names of CherryColaLLM 1.2's SHA256SUMS.
+        let sums = [
+            "cherrycolallm-1.2-1-x86_64.pkg.tar.zst",
+            "cherrycolallm-1.2-1.x86_64.rpm",
+            "cherrycolallm-1.2-linux-x86_64.tar.gz",
+            "cherrycolallm-1.2-py3-none-any.whl",
+            "cherrycolallm-1.2-windows-x64-setup.exe",
+            "cherrycolallm-1.2-windows-x64.zip",
+            "cherrycolallm-1.2.tar.gz",
+            "cherrycolallm.json",
+            "cherrycolallm_1.2_amd64.deb",
+        ]
+        .map(|file| format!("{h}  {file}\n"))
+        .concat();
         assert_eq!(
-            pick_asset(&sums, true).unwrap().0,
-            "cherrycolallm-1.0-windows-x64-setup.exe"
+            pick_asset(&sums, true, "x86_64"),
+            Some(("cherrycolallm-1.2-windows-x64-setup.exe".into(), h.clone()))
         );
         assert_eq!(
-            pick_asset(&sums, false),
+            pick_asset(&sums, false, "x86_64"),
+            Some(("cherrycolallm-1.2-linux-x86_64.tar.gz".into(), h.clone()))
+        );
+        assert_eq!(pick_asset(&sums, false, "aarch64"), None);
+        // 1.0's name, without a processor.
+        let old = format!("{h}  cherrycolallm-1.0-linux.tar.gz");
+        assert_eq!(
+            pick_asset(&old, false, "x86_64"),
             Some(("cherrycolallm-1.0-linux.tar.gz".into(), h.clone()))
         );
-        assert_eq!(
-            pick_asset("zz  cherrycolallm-1.0-linux.tar.gz", false),
-            None
-        );
-        assert_eq!(
-            pick_asset(&format!("{h}  ../cherrycolallm-x-linux.tar.gz"), false),
-            None
-        );
+        for bad in [
+            "zz  cherrycolallm-1.2-linux-x86_64.tar.gz".to_string(),
+            format!("{h}  ../cherrycolallm-x-linux-x86_64.tar.gz"),
+            format!("{h}  cherrycolallm-/../x-linux-x86_64.tar.gz"),
+        ] {
+            assert_eq!(pick_asset(&bad, false, "x86_64"), None);
+        }
     }
 
     #[test]
@@ -445,6 +473,14 @@ mod tests {
         assert_eq!(
             remote_model_server("lmstudio_url = http://gpu-box.lan:1234 # big GPU").as_deref(),
             Some("gpu-box.lan")
+        );
+        assert_eq!(
+            remote_model_server("airllm_url = 'http://10.0.0.5:11437'").as_deref(),
+            Some("10.0.0.5")
+        );
+        assert_eq!(
+            remote_model_server("llamacpp_url = \"http://localhost:11436\"\nollama_url =\n"),
+            None
         );
     }
 }
