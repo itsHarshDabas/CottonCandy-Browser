@@ -26,13 +26,28 @@ pub fn config_dir() -> PathBuf {
         .join("cottoncandy")
 }
 
-/// CherryCola's settings, which say where its model servers are: `~/.config/grace/cherrycola.conf` or
-/// `%APPDATA%\grace\cherrycola.conf`.
+/// CherryColaLLM's settings, which say where its model servers are: `~/.config/grace/cherrycola.conf` or
+/// `%APPDATA%\CherryCola\grace\cherrycola.conf`.
 pub fn cherrycola_conf() -> PathBuf {
-    let base = if cfg!(windows) {
-        env_dir("APPDATA").unwrap_or_else(|| home().join("AppData").join("Roaming"))
-    } else {
-        env_dir("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config"))
+    cherrycola_conf_in(
+        cfg!(windows),
+        env_dir("XDG_CONFIG_HOME"),
+        env_dir("APPDATA"),
+        home(),
+    )
+}
+
+/// The same lookup as CherryColaLLM's `osdeps.config_home()`: XDG_CONFIG_HOME wins on Windows too.
+fn cherrycola_conf_in(
+    windows: bool,
+    xdg_config: Option<PathBuf>,
+    appdata: Option<PathBuf>,
+    home: PathBuf,
+) -> PathBuf {
+    let base = match xdg_config {
+        Some(dir) => dir,
+        None if windows => appdata.unwrap_or(home).join("CherryCola"),
+        None => home.join(".config"),
     };
     base.join("grace").join("cherrycola.conf")
 }
@@ -98,4 +113,35 @@ pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
         file.sync_all()?;
     }
     std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cherrycola_settings_are_where_cherrycola_keeps_them() {
+        let conf = |windows, xdg: Option<&str>, appdata: Option<&str>| {
+            cherrycola_conf_in(
+                windows,
+                xdg.map(PathBuf::from),
+                appdata.map(PathBuf::from),
+                PathBuf::from("home"),
+            )
+        };
+        let under = |dirs: &[&str]| {
+            dirs.iter()
+                .collect::<PathBuf>()
+                .join("grace")
+                .join("cherrycola.conf")
+        };
+        assert_eq!(
+            conf(true, None, Some("Roaming")),
+            under(&["Roaming", "CherryCola"])
+        );
+        assert_eq!(conf(true, None, None), under(&["home", "CherryCola"]));
+        assert_eq!(conf(true, Some("xdg"), Some("Roaming")), under(&["xdg"]));
+        assert_eq!(conf(false, None, None), under(&["home", ".config"]));
+        assert_eq!(conf(false, Some("xdg"), None), under(&["xdg"]));
+    }
 }

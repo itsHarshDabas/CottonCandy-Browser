@@ -970,7 +970,8 @@ fn install(browser_id: i32) -> Res {
                 Ok(f) => String::from_utf8_lossy(&f.body).into_owned(),
                 Err(e) => return install_failed(browser_id, e),
             };
-            let Some((name, want)) = g::pick_asset(&sums, cfg!(windows)) else {
+            let Some((name, want)) = g::pick_asset(&sums, cfg!(windows), std::env::consts::ARCH)
+            else {
                 return install_failed(
                     browser_id,
                     "The newest CherryColaLLM release has no file for this computer.".into(),
